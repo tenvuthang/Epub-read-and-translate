@@ -78,7 +78,6 @@ Epub file reader/
 │   ├── src/lib.rs                        # Khởi tạo plugins + Rust commands đọc EPUB
 │   ├── Cargo.toml
 │   └── tauri.conf.json
-├── PROJECT_BRIEF.md
 ├── ROADMAP.md
 ├── package.json
 └── vite.config.ts
