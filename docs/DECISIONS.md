@@ -9,6 +9,12 @@
 | 005 | Gemini API là provider dịch đầu tiên (giai đoạn sau); OpenRouter chưa chọn | Đã chốt |
 | 006 | `/docs` là source of truth giữa các chat | Đã chốt |
 | 007 | Chế độ đọc: cuộn (scrolled), không phân trang | Đã chốt 2026-10-06 |
+| 008 | Styling MVP 0.2: Plain CSS + CSS Variables (không dùng Tailwind CSS) | Đã chốt 2026-12-25 |
+| 009 | Icon: sử dụng `lucide-react` (chỉ thêm duy nhất dependency này) | Đã chốt 2026-12-25 |
+| 010 | Theme: 3 theme cố định (Paper, Sepia, Dark; mặc định Dark); App Theme và Reading Theme độc lập | Đã chốt 2026-12-25 |
+| 011 | `.agents/` đưa vào `.gitignore` | Đã chốt 2026-12-25 |
+| 012 | Library file access sau restart: dùng Rust command mỏng kiểm tra/đọc `.epub`; định danh sách bằng `bookId` nội bộ tương thích ngược `epub-reader:positions` | Đã chốt 2026-12-25 |
+| 013 | Bỏ qua tính năng tìm kiếm văn bản trong sách ở MVP 0.2 (người dùng chưa có nhu cầu) | Đã chốt 2026-12-25 |
 
 ## Chi tiết
 

@@ -1,0 +1,208 @@
+/* ==========================================================================
+   EPUB Reader — Design Tokens (3-Layer Architecture: Primitive → Semantic → Component)
+   App Theme (data-app-theme) and Reading Theme (data-reading-theme) are independent.
+   Supported themes: dark (default), paper, sepia.
+   ========================================================================== */
+
+/* ── Layer 1: Primitives ── */
+:root {
+  --font-ui: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+
+  --toolbar-height: 44px;
+  --sidebar-width: 260px;
+
+  --transition-fast: 150ms ease;
+  --transition-base: 200ms ease;
+}
+
+/* ── Layer 2a: App Theme Semantic Tokens ── */
+
+/* Dark (Default) */
+:root,
+:root[data-app-theme="dark"] {
+  color-scheme: dark;
+  --app-bg: #16171d;
+  --surface-toolbar: #1c1e26;
+  --surface-sidebar: #1c1e26;
+  --surface-elevated: #252734;
+  --surface-hover: #2d3040;
+  --surface-active: #383c50;
+
+  --border-subtle: #2e3142;
+  --border-strong: #41455c;
+
+  --text-primary: #e4e6f0;
+  --text-secondary: #a6adc8;
+  --text-muted: #7f849c;
+
+  --accent: #cba6f7;
+  --accent-hover: #d8b4fe;
+  --accent-fg: #16171d;
+  --accent-subtle: rgba(203, 166, 247, 0.14);
+
+  --danger-bg: #3b1d26;
+  --danger-fg: #fda4af;
+  --danger-border: #881337;
+
+  --focus-ring: #cba6f7;
+  --scrollbar-thumb: #3b3f54;
+  --scrollbar-thumb-hover: #515672;
+}
+
+/* Paper (Light) */
+:root[data-app-theme="paper"] {
+  color-scheme: light;
+  --app-bg: #f8f8f7;
+  --surface-toolbar: #ffffff;
+  --surface-sidebar: #f4f4f2;
+  --surface-elevated: #ffffff;
+  --surface-hover: #eaeae6;
+  --surface-active: #dfdfd9;
+
+  --border-subtle: #e5e5e0;
+  --border-strong: #cfcfc8;
+
+  --text-primary: #1c1917;
+  --text-secondary: #57534e;
+  --text-muted: #78716c;
+
+  --accent: #b45309;
+  --accent-hover: #92400e;
+  --accent-fg: #ffffff;
+  --accent-subtle: rgba(180, 83, 9, 0.1);
+
+  --danger-bg: #fef2f2;
+  --danger-fg: #991b1b;
+  --danger-border: #fecaca;
+
+  --focus-ring: #b45309;
+  --scrollbar-thumb: #d1d1ca;
+  --scrollbar-thumb-hover: #b5b5ac;
+}
+
+/* Sepia (Warm Editorial) */
+:root[data-app-theme="sepia"] {
+  color-scheme: light;
+  --app-bg: #f4ede0;
+  --surface-toolbar: #efe6d5;
+  --surface-sidebar: #f2eadb;
+  --surface-elevated: #fbf7ee;
+  --surface-hover: #e6dac4;
+  --surface-active: #dcd0b8;
+
+  --border-subtle: #dfd3bd;
+  --border-strong: #cbbba0;
+
+  --text-primary: #292524;
+  --text-secondary: #5c5147;
+  --text-muted: #7d7063;
+
+  --accent: #92400e;
+  --accent-hover: #78350f;
+  --accent-fg: #fffbeb;
+  --accent-subtle: rgba(146, 64, 14, 0.12);
+
+  --danger-bg: #fbeaea;
+  --danger-fg: #8c1d18;
+  --danger-border: #e6b8b5;
+
+  --focus-ring: #92400e;
+  --scrollbar-thumb: #cfc2a9;
+  --scrollbar-thumb-hover: #b8a88b;
+}
+
+/* ── Layer 2b: Reading Theme Semantic Tokens (Independent of App Theme) ── */
+:root,
+:root[data-reading-theme="dark"] {
+  --reader-bg: #1a1b1e;
+  --reader-fg: #d6d3d1;
+  --reader-link: #cba6f7;
+}
+
+:root[data-reading-theme="paper"] {
+  --reader-bg: #ffffff;
+  --reader-fg: #1c1917;
+  --reader-link: #b45309;
+}
+
+:root[data-reading-theme="sepia"] {
+  --reader-bg: #fbf7ee;
+  --reader-fg: #292524;
+  --reader-link: #92400e;
+}
+
+/* ── Base Reset & Global Accessibility ── */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+}
+
+body {
+  font-family: var(--font-ui);
+  background: var(--app-bg);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+button {
+  font-family: inherit;
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+/* Respect user's reduced motion preference */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

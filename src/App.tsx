@@ -1,72 +1,157 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { readFile } from "@tauri-apps/plugin-fs";
-import { EpubJsEngine } from "./lib/reader-engine/EpubJsEngine";
-import type { ReaderEngine, TocItem } from "./lib/reader-engine";
-import { Sidebar } from "./components/Sidebar";
+import { EpubJsEngine, extractEpubMetadata } from "./lib/reader-engine";
+import type {
+  ReaderEngine,
+  ReaderLocation,
+  ReadingSettings,
+  TocItem,
+} from "./lib/reader-engine";
+import {
+  applyThemeAttributes,
+  DEFAULT_READING_SETTINGS,
+  loadPreferences,
+  savePreferences,
+  type AppPreferences,
+  type LibraryViewMode,
+  type ThemeId,
+} from "./lib/storage/preferences";
+import { checkEpubExists, readEpubFile } from "./lib/storage/epubFileAccess";
+import {
+  findBookByPath,
+  getFileNameFromPath,
+  loadLibrary,
+  relinkBook,
+  removeBook,
+  saveLibrary,
+  stripEpubExtension,
+  upsertBook,
+  type BookEntry,
+} from "./lib/storage/library";
+import { loadPosition, removePosition, savePosition } from "./lib/storage/positions";
+import {
+  addBookmark,
+  clearBookmarksForBook,
+  loadBookmarks,
+  removeBookmark,
+  type BookmarkItem,
+} from "./lib/storage/bookmarks";
+import { findMatchingTocItem, Sidebar } from "./components/Sidebar";
+import { Toolbar } from "./components/Toolbar";
+import { ErrorBanner } from "./components/ErrorBanner";
+import { LibraryView } from "./components/LibraryView";
+import { ReaderSettingsPanel } from "./components/ReaderSettingsPanel";
+import { ReadingFooter } from "./components/ReadingFooter";
 import "./App.css";
-
-// ── localStorage helpers for reading position (≤ 20 lines, ADR optional) ──
-const POSITION_KEY = "epub-reader:positions";
-
-function savePosition(filePath: string, cfi: string) {
-  try {
-    const stored = JSON.parse(localStorage.getItem(POSITION_KEY) ?? "{}");
-    stored[filePath] = cfi;
-    localStorage.setItem(POSITION_KEY, JSON.stringify(stored));
-  } catch (_) {}
-}
-
-function loadPosition(filePath: string): string | null {
-  try {
-    const stored = JSON.parse(localStorage.getItem(POSITION_KEY) ?? "{}");
-    return stored[filePath] ?? null;
-  } catch (_) {
-    return null;
-  }
-}
-// ──────────────────────────────────────────────────────────────────────────
 
 type AppStatus =
   | { type: "idle" }
   | { type: "loading" }
-  | { type: "open"; fileName: string }
+  | { type: "open"; bookId: string; title: string; author: string; fileName: string }
   | { type: "error"; message: string };
 
 export default function App() {
   const [status, setStatus] = useState<AppStatus>({ type: "idle" });
   const [toc, setToc] = useState<TocItem[]>([]);
+  const [bookmarks, setBookmarks] = useState<BookmarkItem[]>([]);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [readerLocation, setReaderLocation] = useState<ReaderLocation | null>(null);
+  const [preferences, setPreferences] = useState<AppPreferences>(() => loadPreferences());
+  const [library, setLibrary] = useState<BookEntry[]>(() => loadLibrary());
+  const [missingBookIds, setMissingBookIds] = useState<Set<string>>(() => new Set());
 
   // The engine instance lives in a ref so it doesn't trigger re-renders
   const engineRef = useRef<ReaderEngine | null>(null);
   // The DOM container for EPUB.js rendering
   const containerRef = useRef<HTMLDivElement>(null);
-  // Current file path for position saving
-  const filePathRef = useRef<string>("");
+  // Current book position key (internal bookId) for position saving
+  const positionKeyRef = useRef<string>("");
+  // Keep latest library & reading settings in refs for async handlers
+  const libraryRef = useRef<BookEntry[]>(library);
+  libraryRef.current = library;
+  const readingSettingsRef = useRef<ReadingSettings>(preferences.readingSettings);
+  readingSettingsRef.current = preferences.readingSettings;
   // Sequence counter to prevent race condition when opening files concurrently
   const loadSeqRef = useRef<number>(0);
   // Debounce timer for continuous position saving
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    applyThemeAttributes(preferences);
+    savePreferences(preferences);
+  }, [preferences]);
+
+  // Apply reading settings immediately to active engine whenever they change
+  useEffect(() => {
+    engineRef.current?.applySettings?.(preferences.readingSettings);
+  }, [preferences.readingSettings]);
+
+  const verifyLibraryFiles = useCallback(async (entries: BookEntry[]) => {
+    if (entries.length === 0) {
+      setMissingBookIds(new Set());
+      return;
+    }
+    const results = await Promise.all(
+      entries.map(async (entry) => ({
+        id: entry.id,
+        exists: await checkEpubExists(entry.filePath),
+      }))
+    );
+    const missing = new Set<string>();
+    for (const r of results) {
+      if (!r.exists) missing.add(r.id);
+    }
+    setMissingBookIds(missing);
+  }, []);
+
+  // Verify saved library files on initial load without blocking UI
+  useEffect(() => {
+    void verifyLibraryFiles(libraryRef.current);
+  }, [verifyLibraryFiles]);
+
+  const handleChangeAppTheme = useCallback((appTheme: ThemeId) => {
+    setPreferences((prev) => ({ ...prev, appTheme }));
+  }, []);
+
+  const handleChangeLibraryViewMode = useCallback((libraryViewMode: LibraryViewMode) => {
+    setPreferences((prev) => ({ ...prev, libraryViewMode }));
+  }, []);
+
+  const handleChangeReadingSettings = useCallback((readingSettings: ReadingSettings) => {
+    setPreferences((prev) => ({
+      ...prev,
+      readingTheme: readingSettings.theme,
+      readingSettings,
+    }));
+  }, []);
+
+  const handleResetReadingSettings = useCallback(() => {
+    setPreferences((prev) => ({
+      ...prev,
+      readingTheme: DEFAULT_READING_SETTINGS.theme,
+      readingSettings: { ...DEFAULT_READING_SETTINGS },
+    }));
+  }, []);
 
   const flushCurrentPosition = useCallback(() => {
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
-    if (filePathRef.current && engineRef.current) {
+    if (positionKeyRef.current && engineRef.current) {
       const cfi = engineRef.current.getCurrentCfi();
-      if (cfi) savePosition(filePathRef.current, cfi);
+      if (cfi) savePosition(positionKeyRef.current, cfi);
     }
   }, []);
 
-  const scheduleSavePosition = useCallback((filePath: string, cfi: string) => {
+  const scheduleSavePosition = useCallback((positionKey: string, cfi: string) => {
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current);
     }
     saveTimerRef.current = setTimeout(() => {
       saveTimerRef.current = null;
-      savePosition(filePath, cfi);
+      savePosition(positionKey, cfi);
     }, 400);
   }, []);
 
@@ -83,88 +168,225 @@ export default function App() {
     };
   }, [flushCurrentPosition]);
 
+  const openBookFromPath = useCallback(
+    async (filePath: string, knownBook?: BookEntry) => {
+      const currentSeq = ++loadSeqRef.current;
+      let localEngine: ReaderEngine | null = null;
+
+      try {
+        setStatus({ type: "loading" });
+        setSettingsOpen(false);
+        setReaderLocation(null);
+
+        // Save position for the previously open book
+        flushCurrentPosition();
+
+        // Destroy previous active engine
+        engineRef.current?.destroy();
+        engineRef.current = null;
+        positionKeyRef.current = "";
+        setToc([]);
+        setBookmarks([]);
+
+        // Verify file exists before attempting to read
+        const exists = await checkEpubExists(filePath);
+        if (currentSeq !== loadSeqRef.current) return;
+
+        if (!exists) {
+          if (knownBook) {
+            setMissingBookIds((prev) => new Set(prev).add(knownBook.id));
+          }
+          throw new Error(
+            'Không tìm thấy file EPUB gốc. File có thể đã bị di chuyển, đổi tên hoặc xóa. Hãy dùng nút "Liên kết lại" trong thư viện.'
+          );
+        }
+
+        // Read file bytes via thin Rust command (works across app restarts)
+        const buffer = await readEpubFile(filePath);
+        if (currentSeq !== loadSeqRef.current) return;
+
+        if (!containerRef.current) {
+          throw new Error("Lỗi nội bộ: không tìm thấy vùng hiển thị.");
+        }
+
+        // Clear previous container content
+        containerRef.current.innerHTML = "";
+
+        // Resolve existing book entry & restore saved CFI (backward-compatible with filePath key)
+        const existingEntry = knownBook ?? findBookByPath(libraryRef.current, filePath);
+        const savedCfi = existingEntry
+          ? loadPosition(existingEntry.id, existingEntry.filePath)
+          : loadPosition(filePath);
+
+        localEngine = new EpubJsEngine();
+        // Pre-configure reading settings so the first mounted iframe renders with the active theme/typography
+        localEngine.applySettings?.(readingSettingsRef.current);
+
+        const tocItems = await localEngine.open(
+          buffer,
+          containerRef.current,
+          savedCfi ?? undefined
+        );
+
+        if (currentSeq !== loadSeqRef.current) {
+          localEngine.destroy();
+          return;
+        }
+
+        const fileName = getFileNameFromPath(filePath);
+        const metadata = localEngine.getMetadata?.();
+        const title = metadata?.title?.trim() || stripEpubExtension(fileName);
+        const author = metadata?.author?.trim() || "Không rõ tác giả";
+
+        const { entries: nextLibrary, entry: savedEntry } = upsertBook(libraryRef.current, {
+          filePath,
+          title,
+          author,
+          coverDataUrl: metadata?.coverDataUrl,
+          markOpened: true,
+        });
+        saveLibrary(nextLibrary);
+        setLibrary(nextLibrary);
+        setMissingBookIds((prev) => {
+          if (!prev.has(savedEntry.id)) return prev;
+          const next = new Set(prev);
+          next.delete(savedEntry.id);
+          return next;
+        });
+
+        engineRef.current = localEngine;
+        positionKeyRef.current = savedEntry.id;
+
+        localEngine.onLocationChange?.((cfi) => {
+          scheduleSavePosition(savedEntry.id, cfi);
+        });
+        localEngine.onReaderLocationChange?.((loc) => {
+          setReaderLocation(loc);
+        });
+        // Re-apply latest settings in case user changed anything while book was loading
+        localEngine.applySettings?.(readingSettingsRef.current);
+
+        setToc(tocItems);
+        setBookmarks(loadBookmarks(savedEntry.id));
+
+        if (currentSeq === loadSeqRef.current) {
+          setStatus({
+            type: "open",
+            bookId: savedEntry.id,
+            title: savedEntry.title,
+            author: savedEntry.author,
+            fileName: savedEntry.fileName,
+          });
+        }
+      } catch (err: unknown) {
+        if (currentSeq === loadSeqRef.current) {
+          if (localEngine) {
+            localEngine.destroy();
+          }
+          engineRef.current?.destroy();
+          engineRef.current = null;
+          positionKeyRef.current = "";
+          setReaderLocation(null);
+          setToc([]);
+          setBookmarks([]);
+          const msg =
+            err instanceof Error
+              ? err.message
+              : typeof err === "string"
+                ? err
+                : "Không thể mở file. Có thể file không phải EPUB hợp lệ hoặc bị hỏng.";
+          setStatus({ type: "error", message: msg });
+        }
+      } finally {
+        if (currentSeq === loadSeqRef.current) {
+          setStatus((prev) => (prev.type === "loading" ? { type: "idle" } : prev));
+        }
+      }
+    },
+    [flushCurrentPosition, scheduleSavePosition]
+  );
+
   const handleOpenEpub = useCallback(async () => {
-    // Show file-open dialog filtered to .epub files
     const selected = await openDialog({
       multiple: false,
       filters: [{ name: "EPUB", extensions: ["epub"] }],
     });
 
-    if (!selected || typeof selected !== "string") return; // user cancelled
+    if (!selected || typeof selected !== "string") return;
+    await openBookFromPath(selected);
+  }, [openBookFromPath]);
 
-    const currentSeq = ++loadSeqRef.current;
-    let localEngine: ReaderEngine | null = null;
+  const handleOpenBookFromLibrary = useCallback(
+    (book: BookEntry) => {
+      void openBookFromPath(book.filePath, book);
+    },
+    [openBookFromPath]
+  );
+
+  const handleBackToLibrary = useCallback(() => {
+    ++loadSeqRef.current;
+    flushCurrentPosition();
+    engineRef.current?.destroy();
+    engineRef.current = null;
+    positionKeyRef.current = "";
+    setSettingsOpen(false);
+    setReaderLocation(null);
+    setToc([]);
+    setBookmarks([]);
+    setStatus({ type: "idle" });
+    void verifyLibraryFiles(libraryRef.current);
+  }, [flushCurrentPosition, verifyLibraryFiles]);
+
+  const handleRelinkBook = useCallback(async (book: BookEntry) => {
+    const selected = await openDialog({
+      multiple: false,
+      filters: [{ name: "EPUB", extensions: ["epub"] }],
+    });
+
+    if (!selected || typeof selected !== "string") return;
 
     try {
-      setStatus({ type: "loading" });
+      const buffer = await readEpubFile(selected);
+      const fileName = getFileNameFromPath(selected);
+      const metadata = await extractEpubMetadata(buffer, fileName);
 
-      // Save position for the previously open book
-      flushCurrentPosition();
-
-      // Destroy previous active engine
-      engineRef.current?.destroy();
-      engineRef.current = null;
-      setToc([]);
-
-      // Read file bytes via Tauri fs plugin
-      const bytes = await readFile(selected);
-      if (currentSeq !== loadSeqRef.current) {
-        return;
-      }
-      const buffer = bytes.buffer as ArrayBuffer;
-
-      if (!containerRef.current) {
-        throw new Error("Lỗi nội bộ: không tìm thấy vùng hiển thị.");
-      }
-
-      // Clear previous container content
-      containerRef.current.innerHTML = "";
-
-      // Create engine and open book (restoring saved CFI directly if available)
-      const savedCfi = loadPosition(selected);
-      localEngine = new EpubJsEngine();
-      const tocItems = await localEngine.open(
-        buffer,
-        containerRef.current,
-        savedCfi ?? undefined
-      );
-
-      if (currentSeq !== loadSeqRef.current) {
-        localEngine.destroy();
-        return;
-      }
-
-      engineRef.current = localEngine;
-      filePathRef.current = selected;
-      localEngine.onLocationChange?.((cfi) => {
-        scheduleSavePosition(selected, cfi);
+      const { entries: nextLibrary } = relinkBook(libraryRef.current, book.id, selected, {
+        title: metadata.title || book.title,
+        author: metadata.author || book.author,
+        coverDataUrl: metadata.coverDataUrl ?? book.coverDataUrl,
       });
-      setToc(tocItems);
-
-      if (currentSeq === loadSeqRef.current) {
-        const fileName = selected.split(/[\\/]/).pop() ?? selected;
-        setStatus({ type: "open", fileName });
-      }
+      saveLibrary(nextLibrary);
+      setLibrary(nextLibrary);
+      setMissingBookIds((prev) => {
+        const next = new Set(prev);
+        next.delete(book.id);
+        return next;
+      });
+      setStatus((prev) => (prev.type === "error" ? { type: "idle" } : prev));
     } catch (err: unknown) {
-      if (currentSeq === loadSeqRef.current) {
-        if (localEngine) {
-          localEngine.destroy();
-        }
-        engineRef.current?.destroy();
-        engineRef.current = null;
-        setToc([]);
-        const msg =
-          err instanceof Error
-            ? err.message
-            : "Không thể mở file. Có thể file không phải EPUB hợp lệ hoặc bị hỏng.";
-        setStatus({ type: "error", message: msg });
-      }
-    } finally {
-      if (currentSeq === loadSeqRef.current) {
-        setStatus((prev) => (prev.type === "loading" ? { type: "idle" } : prev));
-      }
+      const msg =
+        err instanceof Error
+          ? err.message
+          : typeof err === "string"
+            ? err
+            : "Không thể liên kết file. File đã chọn không phải EPUB hợp lệ.";
+      setStatus({ type: "error", message: msg });
     }
-  }, [flushCurrentPosition, scheduleSavePosition]);
+  }, []);
+
+  const handleRemoveBook = useCallback((book: BookEntry) => {
+    const nextLibrary = removeBook(libraryRef.current, book.id);
+    saveLibrary(nextLibrary);
+    setLibrary(nextLibrary);
+    removePosition(book.id, book.filePath);
+    clearBookmarksForBook(book.id);
+    setMissingBookIds((prev) => {
+      if (!prev.has(book.id)) return prev;
+      const next = new Set(prev);
+      next.delete(book.id);
+      return next;
+    });
+  }, []);
 
   const handleNavigate = useCallback((href: string) => {
     engineRef.current?.goTo(href).catch(() => {
@@ -176,90 +398,144 @@ export default function App() {
     });
   }, []);
 
+  const handlePrevChapter = useCallback(() => {
+    engineRef.current?.prev().catch(() => {
+      // Ignore boundary errors
+    });
+  }, []);
+
+  const handleNextChapter = useCallback(() => {
+    engineRef.current?.next().catch(() => {
+      // Ignore boundary errors
+    });
+  }, []);
+
+  const handleToggleBookmark = useCallback(() => {
+    if (status.type !== "open") return;
+    const cfi = engineRef.current?.getCurrentCfi() ?? readerLocation?.cfi;
+    if (!cfi) return;
+
+    const existing = bookmarks.find((bm) => bm.cfi === cfi);
+    if (existing) {
+      setBookmarks(removeBookmark(status.bookId, existing.id));
+      return;
+    }
+
+    const matchedToc = findMatchingTocItem(toc, readerLocation?.href);
+    const chapterLabel = matchedToc?.label ?? status.title;
+    setBookmarks(
+      addBookmark(status.bookId, {
+        cfi,
+        chapterLabel,
+        percentage: readerLocation?.percentage,
+      })
+    );
+  }, [status, readerLocation, bookmarks, toc]);
+
+  const handleRemoveBookmark = useCallback(
+    (bookmarkId: string) => {
+      if (status.type !== "open") return;
+      setBookmarks(removeBookmark(status.bookId, bookmarkId));
+    },
+    [status]
+  );
+
   const handleDismissError = useCallback(() => {
     setStatus({ type: "idle" });
   }, []);
 
   const isOpen = status.type === "open";
+  const isLoading = status.type === "loading";
+  const currentCfi = readerLocation?.cfi ?? null;
+  const isCurrentBookmarked = Boolean(
+    isOpen && currentCfi && bookmarks.some((bm) => bm.cfi === currentCfi)
+  );
+
+  // EPUB.js only listens to window resize, not sidebar layout changes.
+  // Notify it after layout settles when toggling the TOC sidebar so views expand/reflow cleanly.
+  useEffect(() => {
+    if (!isOpen) return;
+    const rafId = requestAnimationFrame(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [sidebarOpen, isOpen]);
 
   return (
     <div className="app-shell">
-      {/* ── Top Toolbar ── */}
-      <header className="toolbar">
-        <div className="toolbar-left">
-          {isOpen && (
-            <button
-              className="icon-btn"
-              onClick={() => setSidebarOpen((v) => !v)}
-              title={sidebarOpen ? "Ẩn mục lục" : "Hiện mục lục"}
-            >
-              ☰
-            </button>
-          )}
-          <span className="app-title">EPUB Reader</span>
-          {status.type === "open" && (
-            <span className="file-name" title={status.fileName}>
-              {status.fileName}
-            </span>
-          )}
-        </div>
-        <div className="toolbar-right">
-          <button
-            className="btn-open"
-            onClick={handleOpenEpub}
-            disabled={status.type === "loading"}
-          >
-            {status.type === "loading" ? "Đang mở..." : "Mở EPUB"}
-          </button>
-        </div>
-      </header>
+      <Toolbar
+        isBookOpen={isOpen}
+        isLoading={isLoading}
+        bookTitle={isOpen ? status.title : undefined}
+        bookAuthor={isOpen ? status.author : undefined}
+        fileName={isOpen ? status.fileName : undefined}
+        sidebarOpen={sidebarOpen}
+        settingsOpen={settingsOpen}
+        isCurrentBookmarked={isCurrentBookmarked}
+        appTheme={preferences.appTheme}
+        onBackToLibrary={handleBackToLibrary}
+        onToggleSidebar={() => setSidebarOpen((v) => !v)}
+        onToggleBookmark={handleToggleBookmark}
+        onToggleSettings={() => setSettingsOpen((v) => !v)}
+        onOpenEpub={handleOpenEpub}
+        onChangeAppTheme={handleChangeAppTheme}
+      />
 
-      {/* ── Error Banner ── */}
       {status.type === "error" && (
-        <div className="error-banner" role="alert">
-          <span>⚠ {status.message}</span>
-          <button onClick={handleDismissError} className="error-close" aria-label="Đóng">
-            ✕
-          </button>
-        </div>
+        <ErrorBanner message={status.message} onDismiss={handleDismissError} />
       )}
 
-      {/* ── Main Area ── */}
-      <div className="main-area">
-        {/* Sidebar (TOC) */}
+      <main className="main-area">
         {isOpen && sidebarOpen && (
-          <Sidebar toc={toc} onNavigate={handleNavigate} />
+          <Sidebar
+            toc={toc}
+            bookmarks={bookmarks}
+            onNavigate={handleNavigate}
+            onRemoveBookmark={handleRemoveBookmark}
+            currentHref={readerLocation?.href}
+          />
         )}
 
-        {/* Reader / Welcome screen */}
         <div className="reader-wrapper">
           {/* EPUB.js mounts here (kept in layout flow so dimensions are valid during open/restore) */}
           <div
             ref={containerRef}
-            className="epub-container"
+            className="epub-host"
             style={{ visibility: isOpen ? "visible" : "hidden" }}
           />
 
-          {/* Welcome / empty state */}
-          {!isOpen && status.type !== "loading" && (
-            <div className="welcome">
-              <div className="welcome-icon">📖</div>
-              <h2 className="welcome-title">EPUB Reader</h2>
-              <p className="welcome-sub">Nhấn "Mở EPUB" để bắt đầu đọc.</p>
-              <button className="btn-open large" onClick={handleOpenEpub}>
-                Mở EPUB
-              </button>
-            </div>
+          {isOpen && settingsOpen && (
+            <ReaderSettingsPanel
+              settings={preferences.readingSettings}
+              onChange={handleChangeReadingSettings}
+              onReset={handleResetReadingSettings}
+              onClose={() => setSettingsOpen(false)}
+            />
           )}
 
-          {status.type === "loading" && (
-            <div className="welcome">
-              <div className="loading-spinner" />
-              <p className="welcome-sub">Đang tải sách...</p>
-            </div>
+          {isOpen && (
+            <ReadingFooter
+              percentage={readerLocation?.percentage}
+              onPrevChapter={handlePrevChapter}
+              onNextChapter={handleNextChapter}
+            />
+          )}
+
+          {!isOpen && (
+            <LibraryView
+              books={library}
+              missingBookIds={missingBookIds}
+              viewMode={preferences.libraryViewMode}
+              isLoading={isLoading}
+              onChangeViewMode={handleChangeLibraryViewMode}
+              onAddEpub={handleOpenEpub}
+              onOpenBook={handleOpenBookFromLibrary}
+              onRelinkBook={handleRelinkBook}
+              onRemoveBook={handleRemoveBook}
+            />
           )}
         </div>
-      </div>
+      </main>
     </div>
   );
 }

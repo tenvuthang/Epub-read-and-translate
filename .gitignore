@@ -29,3 +29,6 @@ src-tauri/target
 # EPUB test files
 *.epub
 /test-epubs/
+
+# Local AI agent skills
+.agents/

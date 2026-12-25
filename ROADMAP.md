@@ -17,10 +17,10 @@ Build a Windows desktop EPUB reader first, then evolve it into a reliable EPUB t
 
 | Milestone | Goal | Status |
 |---|---|---|
-| 0.0 Foundation | Project setup, app scaffold, build pipeline, version control | Started / partially complete |
-| 0.1 Reader MVP | Import and open EPUB; basic navigation and reading; remember reading position | Next focus; verify implementation |
-| 0.2 Reader usability | Library, reader settings, bookmarks, search and polish | Planned |
-| 0.3 Translation MVP | Provider integration, chunked translation, progress, retry and resume | Planned |
+| 0.0 Foundation | Project setup, app scaffold, build pipeline, version control | Completed |
+| 0.1 Reader MVP | Import and open EPUB; basic navigation and reading; remember reading position | Completed (`v0.1.0`) |
+| 0.2 Reader usability | Library, reader settings, bookmarks and UI/UX polish | Completed (`v0.2.0`) |
+| 0.3 Translation MVP | Provider integration, chunked translation, progress, retry and resume | Next focus (planned) |
 | 0.4 Translation quality | Preview, context, glossary and translation profiles | Planned |
 | 0.5 EPUB export | Rebuild translated EPUB, preserve resources and validate output | Planned |
 | 1.0 Personal release | Stability, test coverage, packaging, documentation and release workflow | Planned |
@@ -80,26 +80,26 @@ Open a real EPUB and read it comfortably enough to use as a basic desktop reader
 Review actual behavior, known EPUB compatibility gaps, and architecture before moving to 0.2. Do not add new feature scope during acceptance testing unless it blocks the MVP.
 
 ---
-## 0.2 — Reader usability
+## 0.2 — Reader usability (completed — `v0.2.0`)
 ### Goal
 Make the reader practical for repeated, long-term use.
 
 ### Tasks (prioritized)
-- [ ] Library list/grid for imported books.
-- [ ] Persist library entries and file locations; handle moved/missing files gracefully.
-- [ ] Book cover and metadata display where present.
-- [ ] Reading preferences: font family (if feasible), font size, line spacing, margins, theme/background.
-- [ ] Save preferences globally and optionally per book.
-- [ ] Bookmarks.
-- [ ] Search within a book.
-- [ ] Basic reading progress indicator.
-- [ ] Improve empty, loading, error, and file-missing states.
+- [x] Library list/grid for imported books.
+- [x] Persist library entries and file locations; handle moved/missing files gracefully (with relink & remove).
+- [x] Book cover and metadata display where present (with fallbacks).
+- [x] Reading preferences: font family, font size, line spacing, margins/content width, theme/background (Paper/Sepia/Dark, independent App Theme & Reading Theme).
+- [x] Save preferences globally (persisted across restarts).
+- [x] Bookmarks (scoped per book, persisted).
+- [ ] ~~Search within a book.~~ _(skipped/deferred per PO decision — ADR-013)_
+- [x] Basic reading progress indicator (progress bar, %, Prev/Next chapter, TOC highlight).
+- [x] Improve empty, loading, error, and file-missing states.
 
 ### Acceptance criteria
-- [ ] User can manage and reopen a small library without re-importing every time.
-- [ ] Preferences persist across restarts.
-- [ ] Bookmark and in-book search work on representative EPUBs.
-- [ ] Core reader remains responsive and does not lose reading position.
+- [x] User can manage and reopen a small library without re-importing every time.
+- [x] Preferences persist across restarts.
+- [x] Bookmarks work on representative EPUBs.
+- [x] Core reader remains responsive and does not lose reading position.
 
 ### Optional / defer
 - Highlights and notes.
@@ -232,4 +232,4 @@ Only promote an item into an active milestone when there is a concrete user need
 8. Prefer simple, maintainable solutions. Add abstractions only when a current requirement justifies them or a near-term requirement clearly needs them.
 
 ## Next action
-Verify the newly built production `.exe` and NSIS installer (`EPUB Reader_0.1.0_x64-setup.exe`) on Windows, then complete the Milestone 0.1 exit review before moving to 0.2 or translation work.
+MVP 0.2 (`v0.2.0`) has been accepted and released. Next milestone is **0.3 — Translation MVP** (pending Project Owner scope approval) or optional Windows `.exe`/NSIS packaging for `v0.2.0`.

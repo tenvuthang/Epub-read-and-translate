@@ -1,68 +1,193 @@
 .sidebar {
-  width: 260px;
+  width: var(--sidebar-width);
   min-width: 180px;
   max-width: 360px;
   height: 100%;
-  overflow-y: auto;
-  background: #1e1e2e;
-  border-right: 1px solid #313244;
+  background: var(--surface-sidebar);
+  border-right: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
 }
 
-.sidebar-header {
-  padding: 14px 16px;
-  font-size: 0.75rem;
+.sidebar-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-sidebar);
+  flex-shrink: 0;
+}
+
+.sidebar-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 11px var(--space-2);
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color var(--transition-fast), background var(--transition-fast),
+    border-color var(--transition-fast);
+}
+
+.sidebar-tab-btn:hover {
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+
+.sidebar-tab-btn.is-active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+.sidebar-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent-subtle);
+  color: var(--accent);
+  font-size: 0.7rem;
   font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #a6adc8;
-  border-bottom: 1px solid #313244;
-  position: sticky;
-  top: 0;
-  background: #1e1e2e;
-  z-index: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.sidebar-panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .toc-list {
   list-style: none;
   margin: 0;
-  padding: 4px 0;
+  padding: var(--space-1) 0;
 }
 
 .toc-root {
-  padding: 8px 0;
+  padding: var(--space-2) 0;
 }
 
 .toc-empty {
-  padding: 16px;
-  color: #6c7086;
-  font-size: 0.85rem;
+  padding: var(--space-4);
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  line-height: 1.5;
 }
 
 .toc-item {
   display: block;
   width: 100%;
   text-align: left;
-  background: none;
+  background: transparent;
   border: none;
-  padding: 7px 16px 7px 12px;
+  padding: 7px var(--space-4) 7px var(--space-3);
   cursor: pointer;
   font-size: 0.88rem;
-  color: #cdd6f4;
+  color: var(--text-primary);
   line-height: 1.4;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: background 0.12s;
+  transition: background var(--transition-fast), color var(--transition-fast);
 }
 
 .toc-item:hover {
-  background: #313244;
-  color: #cba6f7;
+  background: var(--surface-hover);
+  color: var(--accent);
 }
 
 .toc-item:active {
-  background: #45475a;
+  background: var(--surface-active);
+}
+
+.toc-item:focus-visible {
+  outline-offset: -2px;
+}
+
+.toc-item.is-active {
+  background: var(--accent-subtle);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* ── Bookmarks List ── */
+.bookmark-list {
+  list-style: none;
+  padding: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bookmark-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+.bookmark-row:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-subtle);
+}
+
+.bookmark-jump-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  background: transparent;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text-primary);
+}
+
+.bookmark-chapter {
+  font-size: 0.85rem;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bookmark-meta {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.bookmark-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-right: 4px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.bookmark-delete-btn:hover {
+  background: var(--danger-bg);
+  color: var(--danger-fg);
 }
